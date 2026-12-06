@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 from datetime import datetime, timedelta, timezone
 import json
+import math
 import os
 from pathlib import Path
+import re
 import secrets
 import sys
 import tempfile
 from uuid import UUID, uuid5
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import certifi
 import httpx
@@ -23,11 +28,55 @@ COUNTS = dict(accounts=13, fixture_artists=120, interactive_test_artists=8, avai
               events=60, conversations=60, messages=240, quotes=60, saved_artists=32,
               pending_bookings=8, payments=0, reviews=0)
 STATE_FILE = ROOT / ".runtime" / "mock-logins.json"
+ADMIN_KEY_ERRORS = {
+    "format": "The key format is not recognized. Use the Copy button for the full secret or legacy service_role API key in this project's Settings > API Keys. Do not paste a URL, masked value, signing secret, quotes or extra characters.",
+    "public": "A publishable or anon key cannot create test accounts. Copy this project's secret or legacy service_role API key from Settings > API Keys.",
+    "role": "This token is not a service_role API key. Copy the secret or legacy service_role key from this project's Settings > API Keys; do not use a user access token or JWT signing secret.",
+    "project": "The legacy API key belongs to a different project. Open EventraHQ's Settings > API Keys and copy its secret or service_role key.",
+    "expired": "The legacy API key has expired. Copy an active secret key from this project's Settings > API Keys.",
+}
 
 
 def guard_target(url: str, environment: str) -> None:
     if environment != "local" or project_ref(url) != PROJECT:
         raise ValueError("Seeding is limited to APP_ENV=local and the approved EventraHQ development project.")
+
+
+def validate_admin_key(supplied: str, publishable: str) -> str:
+    """Reject obvious input mistakes; only Supabase can authenticate the key."""
+    if not isinstance(supplied, str) or not supplied or len(supplied) > 8192:
+        raise ValueError(ADMIN_KEY_ERRORS["format"])
+    key = supplied.strip(" ")
+    if not key or any(ord(c) < 33 or ord(c) > 126 for c in key):
+        raise ValueError(ADMIN_KEY_ERRORS["format"])
+    if key == publishable or key.startswith("sb_publishable_"):
+        raise ValueError(ADMIN_KEY_ERRORS["public"])
+    if re.fullmatch(r"sb_secret_[A-Za-z0-9_-]+", key):
+        return key
+    if not re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", key):
+        raise ValueError(ADMIN_KEY_ERRORS["format"])
+    try:
+        parts = [base64.b64decode(part + "=" * (-len(part) % 4), altchars=b"-_", validate=True)
+                 for part in key.split(".")]
+        payload = json.loads(parts[1])
+    except (ValueError, UnicodeDecodeError, binascii.Error):
+        raise ValueError(ADMIN_KEY_ERRORS["format"]) from None
+    if not isinstance(payload, dict):
+        raise ValueError(ADMIN_KEY_ERRORS["format"])
+    # These unverified claims are only a typo/type guard, never authorization.
+    if payload.get("role") == "anon":
+        raise ValueError(ADMIN_KEY_ERRORS["public"])
+    if payload.get("role") != "service_role":
+        raise ValueError(ADMIN_KEY_ERRORS["role"])
+    if payload.get("ref") != PROJECT:
+        raise ValueError(ADMIN_KEY_ERRORS["project"])
+    if "exp" in payload:
+        expiry = payload["exp"]
+        if type(expiry) not in (int, float) or (type(expiry) is float and not math.isfinite(expiry)):
+            raise ValueError(ADMIN_KEY_ERRORS["format"])
+        if expiry <= datetime.now(timezone.utc).timestamp():
+            raise ValueError(ADMIN_KEY_ERRORS["expired"])
+    return key
 
 
 def dataset() -> dict:
@@ -126,6 +175,7 @@ def sql_manifest(state):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", action="store_true", help="Print counts only; no credentials or remote actions.")
+    parser.add_argument("--approved-development", action="store_true", help="Use the already-approved named development dataset; still requires private credential entry.")
     args = parser.parse_args()
     if args.plan:
         print(json.dumps({"project": PROJECT, "planned": COUNTS, "inserted": False}, indent=2))
@@ -139,13 +189,18 @@ def main():
         raise ValueError("Run npm run seed:development in your own interactive terminal for hidden credential entry.")
     print(f"Target: {url}. Adds labeled test data and 13 confirmed TEST accounts. Sends no emails.")
     print(json.dumps(COUNTS, indent=2))
-    if input(f"Type seed development {PROJECT} to continue: ").strip() != f"seed development {PROJECT}":
+    if not args.approved_development and input(f"Type seed development {PROJECT} to continue: ").strip() != f"seed development {PROJECT}":
         raise ValueError("No seed authorized.")
-    admin_key = secret("Supabase secret (or legacy service_role) key [hidden]: ")
-    admin_url = secret("Postgres admin direct/session URL with sslmode=verify-full [hidden]: ")
+    admin_key = validate_admin_key(secret("Supabase secret (or legacy service_role) key [hidden]: "), publishable)
+    # Reuse only the already-configured target host; never reuse the restricted
+    # runtime password or persist the maintenance password supplied here.
+    runtime = urlsplit(os.environ.get("DATABASE_URL", ""))
+    if runtime.username not in ("eventra_app", f"eventra_app.{PROJECT}"):
+        raise ValueError("Configure the restricted project connection before seeding.")
+    database_password = secret("Supabase database password [hidden]: ")
+    maintenance_user = "postgres" if runtime.username == "eventra_app" else f"postgres.{PROJECT}"
+    admin_url = urlunsplit(("postgresql", f"{maintenance_user}:{quote(database_password, safe='')}@{runtime.hostname}:5432", "/postgres", "sslmode=verify-full", ""))
     validate_database(admin_url, PROJECT, "postgres")
-    if not admin_key or admin_key == publishable or admin_key.startswith("sb_publishable_"):
-        raise ValueError("Use the server-only administrative key for this one-off setup.")
     headers = {"apikey": admin_key}
     if not admin_key.startswith("sb_secret_"):
         headers["Authorization"] = f"Bearer {admin_key}"

@@ -18,13 +18,13 @@ class ProfileInput(Input):
 class ArtistInput(Input):
     name: str = Field(min_length=2, max_length=120)
     slug: str = Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=120)
-    category: Literal["Live band", "DJ", "Vocalist", "Instrumental"]
+    category: Literal["Live band", "DJ", "Vocalist", "Instrumental", "Classical vocalist", "Live acoustic band"]
     city: str = Field(min_length=2, max_length=120)
     tagline: str = Field(min_length=5, max_length=180)
     description: str = Field(min_length=30, max_length=4000)
     tags: list[str] = Field(default_factory=list, max_length=20)
     price_paise: int = Field(ge=100, le=1000000000)
-    event_types: list[Literal["Wedding", "Corporate event", "Private party", "Festival"]] = Field(min_length=1, max_length=4)
+    event_types: list[Literal["Wedding", "Corporate event", "Private party", "Festival", "Sangeet", "Mehendi", "Baraat", "Corporate", "College fest", "Birthday", "House party"]] = Field(min_length=1, max_length=11)
 
 
 class Period(Input):
@@ -45,7 +45,7 @@ class Period(Input):
 class EventInput(Period):
     title: str = Field(min_length=2, max_length=160)
     city: str = Field(min_length=2, max_length=120)
-    event_type: Literal["Wedding", "Corporate event", "Private party", "Festival"]
+    event_type: Literal["Wedding", "Corporate event", "Private party", "Festival", "Sangeet", "Mehendi", "Baraat", "Corporate", "College fest", "Birthday", "House party"]
     budget_paise: int = Field(ge=100, le=1000000000)
     guest_count: int = Field(ge=1, le=100000)
     notes: str = Field(default="", max_length=4000)
@@ -63,11 +63,11 @@ class SavedInput(Input):
 class InquiryInput(Input):
     event_id: UUID
     artist_id: UUID
-    body: str = Field(min_length=1, max_length=4000)
+    body: str = Field(min_length=1, max_length=11000)
 
 
 class MessageInput(Input):
-    body: str = Field(min_length=1, max_length=4000)
+    body: str = Field(min_length=1, max_length=11000)
     client_nonce: UUID
 
 
@@ -78,9 +78,30 @@ class QuoteInput(Input):
     tax_paise: int = Field(default=0, ge=0, le=100000000)
     discount_paise: int = Field(default=0, ge=0, le=100000000)
     buffer_minutes: int = Field(default=60, ge=0, le=240)
+    setup_minutes: int | None = Field(default=None, ge=0, le=240)
+    travel_minutes: int | None = Field(default=None, ge=0, le=240)
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
     terms: str = Field(min_length=10, max_length=4000)
     valid_hours: int = Field(default=48, ge=1, le=168)
     client_nonce: UUID
+
+    @model_validator(mode="after")
+    def quote_times(self):
+        if (self.starts_at is None) != (self.ends_at is None):
+            raise ValueError("Supply both performance start and end.")
+        if self.starts_at is not None:
+            if not self.starts_at.tzinfo or not self.ends_at.tzinfo or self.ends_at <= self.starts_at or self.starts_at <= datetime.now(timezone.utc):
+                raise ValueError("Choose future, timezone-aware performance times with end after start.")
+            if (self.ends_at-self.starts_at).total_seconds()>604800:
+                raise ValueError("Performance must be within seven days.")
+        if self.discount_paise>self.performance_paise+self.travel_paise+self.equipment_paise:
+            raise ValueError("Discount cannot exceed the fee subtotal.")
+        return self
+
+
+class ReasonInput(Input):
+    reason: str = Field(min_length=10, max_length=500)
 
 
 class AcceptInput(Input):
@@ -88,8 +109,9 @@ class AcceptInput(Input):
 
 
 class ModerationInput(Input):
+    expected_updated_at: datetime | None = None
     status: Literal["published", "draft", "suspended"]
-    reason: str = Field(min_length=5, max_length=500)
+    reason: str = Field(min_length=10, max_length=500)
 
 
 class ReviewInput(Input):
@@ -99,7 +121,7 @@ class ReviewInput(Input):
 
 class UserModeration(Input):
     suspended: bool
-    reason: str = Field(min_length=5, max_length=500)
+    reason: str = Field(min_length=10, max_length=500)
 
 
 def install_workflows(app):
@@ -135,6 +157,9 @@ def install_workflows(app):
     @r.post("/artist/me")
     async def artist_save(body: ArtistInput, request: Request): return await run(request, "artist_save", body)
 
+    @r.post("/artist/submit")
+    async def artist_submit(request: Request): return await run(request, "artist_submit")
+
     @r.post("/artist/availability")
     async def availability(body: AvailabilityInput, request: Request): return await run(request, "availability_add", body)
 
@@ -164,6 +189,9 @@ def install_workflows(app):
 
     @r.get("/bookings")
     async def bookings(request: Request): return await run(request, "bookings_list")
+
+    @r.post("/bookings/{booking_id}/cancel")
+    async def cancel(booking_id: UUID, body: ReasonInput, request: Request): return await run(request, "booking_cancel", body, booking_id=booking_id)
 
     @r.post("/bookings/{booking_id}/complete")
     async def complete(booking_id: UUID, request: Request): return await run(request, "booking_complete", booking_id=booking_id)

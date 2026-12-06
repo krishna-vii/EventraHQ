@@ -65,8 +65,10 @@ begin
      perform app.marketplace_command('availability_add',jsonb_build_object(
        'starts_at',base+make_interval(days=>j*7),'ends_at',base+make_interval(days=>(j+1)*7),'kind','open'));
    end loop;
+   perform app.marketplace_command('artist_submit','{}'::jsonb);
    perform set_config('request.jwt.claim.sub',admin_id::text,true);
    perform app.marketplace_command('artist_moderate',jsonb_build_object('artist_id',artist,'status','published',
+     'expected_updated_at',(select updated_at from app.artists where id=artist),
      'reason','Development-only TEST profile; synthetic content explicitly labeled.'));
  end loop;
  for i in 1..4 loop
@@ -94,7 +96,7 @@ begin
    perform set_config('request.jwt.claim.sub',owner::text,true);
    quote:=(app.marketplace_command('quote_create',jsonb_build_object('conversation_id',conversation,
      'performance_paise',price,'travel_paise',150000,'equipment_paise',200000,'tax_paise',0,'discount_paise',0,
-     'buffer_minutes',60,'valid_hours',168,'client_nonce',gen_random_uuid(),
+     'buffer_minutes',60,'valid_hours',48,'client_nonce',gen_random_uuid(),
      'terms','TEST ONLY: fictional quote. No real performance or payment obligation. Real payment confirmation requires the gateway webhook.')) ->>'id')::uuid;
    if i<8 then
      perform set_config('request.jwt.claim.sub',customer::text,true);

@@ -54,10 +54,13 @@ class Settings:
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
     api_hostname: str = ""
+    local_mock_data: bool = False
 
     def __post_init__(self) -> None:
         if self.app_env not in ("local", "staging", "production"):
             raise ValueError("Unknown APP_ENV.")
+        if self.local_mock_data and self.app_env != "local":
+            raise ValueError("LOCAL_MOCK_DATA is only available on the local development server.")
         if self.app_env == "local" and self.app_origin != "http://127.0.0.1:3000":
             raise ValueError("APP_ORIGIN must use the canonical loopback gateway.")
         if self.app_env != "local" and (urlsplit(self.app_origin).scheme != "https" or not self.database_url or not self.supabase_url or not self.supabase_key or not self.api_hostname):
@@ -131,4 +134,5 @@ class Settings:
             razorpay_key_secret=os.getenv("RAZORPAY_KEY_SECRET", ""),
             razorpay_webhook_secret=os.getenv("RAZORPAY_WEBHOOK_SECRET", ""),
             api_hostname=os.getenv("API_HOSTNAME", ""),
+            local_mock_data=os.getenv("LOCAL_MOCK_DATA", "false").lower() == "true",
         )

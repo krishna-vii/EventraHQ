@@ -5,7 +5,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 
 
-Category = Literal["Live band", "DJ", "Vocalist", "Instrumental"]
+Category = Literal["Live band", "DJ", "Vocalist", "Instrumental", "Classical vocalist", "Live acoustic band"]
 MAX_EVIDENCE_ARTISTS = 8
 
 

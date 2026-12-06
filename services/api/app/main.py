@@ -51,6 +51,8 @@ def create_app(settings: Settings | None = None, ollama_transport: httpx.AsyncBa
     install_workflows(app)
     install_payments(app, settings)
     install_media(app, settings)
+    from .assistant import install_assistant
+    install_assistant(app)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"] + ([settings.api_hostname] if settings.api_hostname else []))
 
     @app.middleware("http")
@@ -75,7 +77,7 @@ def create_app(settings: Settings | None = None, ollama_transport: httpx.AsyncBa
                 async with asyncio.timeout(5):
                     async for chunk in request.stream():
                         if len(body) + len(chunk) > maximum:
-                            return JSONResponse(status_code=413, content={"detail": "The request exceeds the 8 KiB local preview limit."})
+                            return JSONResponse(status_code=413, content={"detail": "The request is too large. Shorten it and try again."})
                         body.extend(chunk)
             except ClientDisconnect:
                 return JSONResponse(status_code=499, content={"detail": "The client disconnected before completing its request."})
@@ -105,13 +107,16 @@ def create_app(settings: Settings | None = None, ollama_transport: httpx.AsyncBa
         event_date: date | None = None,
         sort: Literal["recommended", "price_low", "price_high", "name"] = "recommended",
         page: Annotated[int, Query(ge=1, le=10000)] = 1,
-        page_size: Annotated[int, Query(ge=1, le=200)] = 24,
+        page_size: Annotated[int, Query(ge=1, le=200)] = 8,
+        bookable_only: bool = False,
         artist_ids: Annotated[list[UUID] | None, Query(max_length=200)] = None,
     ):
         if catalogue.mode == "database" and "all" not in catalogue.__dict__:
-            items, total = await catalogue.search(search=search.strip(), category=category, city=city.strip(), genre=genre.strip(), event_type=event_type, max_price_paise=max_price_paise, event_date=event_date, sort=sort, page=page, page_size=page_size, artist_ids=[str(value) for value in artist_ids] if artist_ids is not None else None)
+            items, total = await catalogue.search(search=search.strip(), category=category, city=city.strip(), genre=genre.strip(), event_type=event_type, max_price_paise=max_price_paise, event_date=event_date, sort=sort, page=page, page_size=page_size, bookable_only=bookable_only, artist_ids=[str(value) for value in artist_ids] if artist_ids is not None else None)
             return ArtistList(items=items, total=total, mode=catalogue.mode, page=page, page_size=page_size)
         items = await eligible(catalogue, search=search, category=category, city=city, genre=genre, event_type=event_type, max_price_paise=max_price_paise, event_date=event_date)
+        if bookable_only:
+            items = [item for item in items if not item.is_fixture]
         if artist_ids is not None:
             items = [item for item in items if item.id in artist_ids]
         if sort in ("price_low", "price_high"):
@@ -144,6 +149,14 @@ def create_app(settings: Settings | None = None, ollama_transport: httpx.AsyncBa
             "services": {"database": database, "ollama": inference},
             "message": "Read-only discovery preview. Phase 1 authentication, transactional flows and workstation qualification are incomplete.",
         }
+
+    @app.get("/api/v1/capabilities")
+    async def capabilities():
+        return {"accounts": {"configured": app.state.auth.configured},
+                "payments": {"configured": bool(settings.razorpay_key_id and settings.razorpay_key_secret and settings.razorpay_webhook_secret), "mode": "test"},
+                "ai": {"provider": settings.inference_provider, "negotiation": False},
+                "mock_data": {"enabled": settings.local_mock_data},
+                "timezone": "Asia/Kolkata"}
 
     @app.get("/api/v1/health/live")
     async def live():

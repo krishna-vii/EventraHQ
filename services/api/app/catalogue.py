@@ -29,14 +29,14 @@ class Catalogue:
 
     def connect(self, **options):
         import psycopg
-        return psycopg.connect(self.database_url.replace("postgresql+psycopg://", "postgresql://", 1), connect_timeout=3,
+        return psycopg.connect(self.database_url.replace("postgresql+psycopg://", "postgresql://", 1), connect_timeout=5,
             prepare_threshold=None, **({"sslrootcert": self.sslrootcert} if "sslmode=verify-full" in self.database_url else {}), **options)
 
     async def search(self, **filters):
         """SQL pagination/count; never truncate a growing production catalogue in Python."""
         def read():
             from psycopg.rows import dict_row
-            values = {"search":"", "category":None, "city":"", "genre":"", "event_type":"", "max_price_paise":None, "event_date":None, "artist_ids":None, "slug":None, "page":1, "page_size":24, "sort":"recommended", **filters, "fixtures": self.include_fixtures}
+            values = {"search":"", "category":None, "city":"", "genre":"", "event_type":"", "max_price_paise":None, "event_date":None, "artist_ids":None, "slug":None, "page":1, "page_size":24, "sort":"recommended", **filters, "fixtures": self.include_fixtures and not filters.get("bookable_only", False)}
             values["offset"] = (values["page"]-1)*values["page_size"]
             where = """where (%(fixtures)s or not is_fixture)
               and (%(artist_ids)s::uuid[] is null or id=any(%(artist_ids)s::uuid[]))

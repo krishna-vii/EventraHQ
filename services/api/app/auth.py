@@ -4,7 +4,7 @@ from uuid import UUID
 import re
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
 
 class Login(BaseModel):
@@ -38,6 +38,20 @@ class Recovery(BaseModel):
 class PasswordUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     password: str = Field(min_length=12, max_length=128)
+
+
+class EmailSession(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    access_token: SecretStr
+    refresh_token: SecretStr
+
+    @field_validator("access_token", "refresh_token")
+    @classmethod
+    def bounded_token(cls, value):
+        token = value.get_secret_value()
+        if not 1 <= len(token) <= 3800 or re.fullmatch(r"[A-Za-z0-9._~+/=-]+", token) is None:
+            raise ValueError("Invalid email session.")
+        return value
 
 
 class SupabaseAuth:
@@ -168,6 +182,39 @@ def install_auth(app, settings):
     @router.post("/auth/verify")
     async def verify(body: Verification, response: Response):
         data = await auth.call("verify", body=body.model_dump())
+        session_cookies(response, data)
+        return {"authenticated": True}
+
+    @router.post("/auth/email-session")
+    async def email_session(request: Request, response: Response):
+        # Default Supabase email links return tokens in a browser-only fragment.
+        # Never trust their user, role, expiry, or callback-type fields. The BFF
+        # verifies both tokens with Supabase before creating its cookie session.
+        if request.headers.get("origin") != settings.app_origin:
+            raise HTTPException(403, "Open the email link in the configured EventraHQ website.")
+        try:
+            body = EmailSession.model_validate(await request.json())
+        except (ValueError, TypeError, ValidationError):
+            # FastAPI's default validation detail can include raw input. Keep
+            # callback credentials out of errors as well as application logs.
+            raise HTTPException(422, "This email link is incomplete. Request a new email and try again.") from None
+        user = await auth.call("user", token=body.access_token.get_secret_value())
+        try:
+            user_id = str(UUID(user["id"]))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            raise HTTPException(401, "The email link could not verify your account.") from None
+        data = await auth.call("token?grant_type=refresh_token", body={"refresh_token": body.refresh_token.get_secret_value()})
+        fresh_token = data.get("access_token")
+        if not isinstance(fresh_token, str) or not 16 <= len(fresh_token) <= 3800 or re.fullmatch(r"[A-Za-z0-9._~+/=-]+", fresh_token) is None:
+            raise HTTPException(503, "The account service returned an incomplete session. Please log in again.")
+        refreshed_user = await auth.call("user", token=fresh_token)
+        try:
+            refreshed_id = str(UUID(refreshed_user["id"]))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            raise HTTPException(401, "The email link could not verify your account.") from None
+        if refreshed_id != user_id:
+            raise HTTPException(401, "The email link contains mismatched account credentials. Request a new email.")
+        await app.state.database.call("authorize", actor=user_id)
         session_cookies(response, data)
         return {"authenticated": True}
 

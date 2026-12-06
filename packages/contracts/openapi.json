@@ -198,6 +198,22 @@
         }
       }
     },
+    "/api/v1/auth/email-session": {
+      "post": {
+        "summary": "Email Session",
+        "operationId": "email_session_api_v1_auth_email_session_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/password": {
       "post": {
         "summary": "Password",
@@ -428,6 +444,22 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artist/submit": {
+      "post": {
+        "summary": "Artist Submit",
+        "operationId": "artist_submit_api_v1_artist_submit_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -788,6 +820,54 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bookings/{booking_id}/cancel": {
+      "post": {
+        "summary": "Cancel",
+        "operationId": "cancel_api_v1_bookings__booking_id__cancel_post",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -1202,6 +1282,44 @@
         }
       }
     },
+    "/api/v1/assistant/chat": {
+      "post": {
+        "summary": "Chat",
+        "operationId": "chat_api_v1_assistant_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Discussion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantAnswer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/artists": {
       "get": {
         "summary": "Artists",
@@ -1229,7 +1347,9 @@
                     "Live band",
                     "DJ",
                     "Vocalist",
-                    "Instrumental"
+                    "Instrumental",
+                    "Classical vocalist",
+                    "Live acoustic band"
                   ],
                   "type": "string"
                 },
@@ -1344,8 +1464,18 @@
               "type": "integer",
               "maximum": 200,
               "minimum": 1,
-              "default": 24,
+              "default": 8,
               "title": "Page Size"
+            }
+          },
+          {
+            "name": "bookable_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Bookable Only"
             }
           },
           {
@@ -1473,6 +1603,22 @@
         }
       }
     },
+    "/api/v1/capabilities": {
+      "get": {
+        "summary": "Capabilities",
+        "operationId": "capabilities_api_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health/live": {
       "get": {
         "summary": "Live",
@@ -1580,7 +1726,9 @@
               "Live band",
               "DJ",
               "Vocalist",
-              "Instrumental"
+              "Instrumental",
+              "Classical vocalist",
+              "Live acoustic band"
             ],
             "title": "Category"
           },
@@ -1696,7 +1844,9 @@
               "Live band",
               "DJ",
               "Vocalist",
-              "Instrumental"
+              "Instrumental",
+              "Classical vocalist",
+              "Live acoustic band"
             ],
             "title": "Category"
           },
@@ -1739,11 +1889,18 @@
                 "Wedding",
                 "Corporate event",
                 "Private party",
-                "Festival"
+                "Festival",
+                "Sangeet",
+                "Mehendi",
+                "Baraat",
+                "Corporate",
+                "College fest",
+                "Birthday",
+                "House party"
               ]
             },
             "type": "array",
-            "maxItems": 4,
+            "maxItems": 11,
             "minItems": 1,
             "title": "Event Types"
           }
@@ -1801,6 +1958,32 @@
           "mode"
         ],
         "title": "ArtistList"
+      },
+      "AssistantAnswer": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 1800,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "artist_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Artist Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message",
+          "artist_ids"
+        ],
+        "title": "AssistantAnswer"
       },
       "AssistantRequest": {
         "properties": {
@@ -1894,6 +2077,44 @@
         ],
         "title": "AvailabilityInput"
       },
+      "Discussion": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Messages"
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "City",
+            "default": ""
+          },
+          "max_price_paise": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Price Paise"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "title": "Discussion"
+      },
       "EventInput": {
         "properties": {
           "starts_at": {
@@ -1924,7 +2145,14 @@
               "Wedding",
               "Corporate event",
               "Private party",
-              "Festival"
+              "Festival",
+              "Sangeet",
+              "Mehendi",
+              "Baraat",
+              "Corporate",
+              "College fest",
+              "Birthday",
+              "House party"
             ],
             "title": "Event Type"
           },
@@ -1987,7 +2215,7 @@
           },
           "body": {
             "type": "string",
-            "maxLength": 4000,
+            "maxLength": 11000,
             "minLength": 1,
             "title": "Body"
           }
@@ -2028,7 +2256,7 @@
         "properties": {
           "body": {
             "type": "string",
-            "maxLength": 4000,
+            "maxLength": 11000,
             "minLength": 1,
             "title": "Body"
           },
@@ -2048,6 +2276,18 @@
       },
       "ModerationInput": {
         "properties": {
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -2060,7 +2300,7 @@
           "reason": {
             "type": "string",
             "maxLength": 500,
-            "minLength": 5,
+            "minLength": 10,
             "title": "Reason"
           }
         },
@@ -2160,6 +2400,56 @@
             "title": "Buffer Minutes",
             "default": 60
           },
+          "setup_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 240.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup Minutes"
+          },
+          "travel_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 240.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Travel Minutes"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
           "terms": {
             "type": "string",
             "maxLength": 4000,
@@ -2187,6 +2477,22 @@
           "client_nonce"
         ],
         "title": "QuoteInput"
+      },
+      "ReasonInput": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 10,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "ReasonInput"
       },
       "Recovery": {
         "properties": {
@@ -2277,6 +2583,31 @@
         ],
         "title": "SavedInput"
       },
+      "Turn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 1800,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "Turn"
+      },
       "UserModeration": {
         "properties": {
           "suspended": {
@@ -2286,7 +2617,7 @@
           "reason": {
             "type": "string",
             "maxLength": 500,
-            "minLength": 5,
+            "minLength": 10,
             "title": "Reason"
           }
         },

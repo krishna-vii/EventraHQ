@@ -65,7 +65,7 @@ function launch(label, command, args, cwd) {
   child.on("exit", (code) => { if (!closing) { console.error(`${label} exited (${code}).`); close(code || 1); } });
 }
 launch("api", python, ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--workers", "1", "--no-access-log"], apiRoot);
-launch("web", process.execPath, [next, "dev", "--hostname", "127.0.0.1", "--port", "3001"], resolve(root, "apps/web"));
+launch("web", process.execPath, [next, process.argv.includes("--production") ? "start" : "dev", "--hostname", "127.0.0.1", "--port", "3001"], resolve(root, "apps/web"));
 console.log(`\nEventraHQ workspace: ${ORIGIN}\nLauncher PID: ${process.pid}. Account workflows require configured Supabase. Press Ctrl+C to stop these owned processes.\n`);
 process.on("SIGINT", () => close());
 process.on("SIGTERM", () => close());
